@@ -14,15 +14,15 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Panel not configured" }, { status: 500 });
   }
 
+  const cleanUrl = settings.pteroUrl.replace(/\/+$/, "");
   const pteroHeaders = {
     "Authorization": `Bearer ${settings.pteroApiKey}`,
     "Content-Type": "application/json",
     "Accept": "Application/vnd.pterodactyl.v1+json"
   };
 
-  // Find ALL servers (both active and suspended)
   const allServers = await prisma.server.findMany({
-    include: { user: true, egg: true }
+    include: { egg: true, user: true }
   });
 
   let processed = 0;
@@ -30,55 +30,69 @@ export async function GET(req: Request) {
   let deleted = 0;
 
   for (const server of allServers) {
-    const hourlyCost = server.egg.price;
-    const currentCoins = server.user.coins || 0;
+    const hourlyCost = server.egg?.price ?? 10;
 
-    // --- CASE 1: SERVER IS ACTIVE ---
     if (!server.suspended) {
-        if (currentCoins >= hourlyCost) {
-            // Deduct coins
-            await prisma.user.update({
-              where: { id: server.user.id },
-              data: { coins: { decrement: hourlyCost } }
-            });
-            processed++;
-        } else {
-            // Out of money. Suspend and stamp the exact time!
-            if (server.pteroId) {
-              await fetch(`${settings.pteroUrl}/api/application/servers/${server.pteroId}/suspend`, {
-                method: "POST", headers: pteroHeaders
-              });
-            }
-            await prisma.server.update({
-              where: { id: server.id },
-              data: { suspended: true, status: "suspended", suspendedAt: new Date() } // <-- TIMESTAMP ADDED
-            });
-            suspended++;
+      let createdAtMs = null;
+      try {
+        if (server.id && server.id.length === 24) {
+          createdAtMs = parseInt(server.id.substring(0, 8), 16) * 1000;
         }
-    } 
-    // --- CASE 2: SERVER IS ALREADY SUSPENDED (The Grim Reaper) ---
-    else if (server.suspended && server.suspendedAt) {
-        const hoursSinceSuspension = (new Date().getTime() - new Date(server.suspendedAt).getTime()) / (1000 * 60 * 60);
-        const deletionLimit = settings.deleteAfterHours || 48; // Default 48 hours
+      } catch (e) {}
 
-        if (hoursSinceSuspension >= deletionLimit) {
-             // Times up. Nuke it completely from Pterodactyl.
-             if (server.pteroId) {
-                await fetch(`${settings.pteroUrl}/api/application/servers/${server.pteroId}`, {
-                   method: "DELETE", headers: pteroHeaders
-                });
-             }
-             // Remove from Database
-             await prisma.server.delete({ where: { id: server.id } });
-             deleted++;
+      const ageMinutes = createdAtMs ? (Date.now() - createdAtMs) / (1000 * 60) : 999;
+      if (ageMinutes < 50) {
+        continue;
+      }
+
+      const freshUser = await prisma.user.findUnique({
+        where: { id: server.userId },
+        select: { id: true, coins: true }
+      });
+      const currentCoins = freshUser?.coins ?? 0;
+
+      if (currentCoins >= hourlyCost) {
+        await prisma.user.update({
+          where: { id: server.userId },
+          data: { coins: { decrement: hourlyCost } }
+        });
+        processed++;
+      } else {
+        if (server.pteroId) {
+          try {
+            await fetch(`${cleanUrl}/api/application/servers/${server.pteroId}/suspend`, {
+              method: "POST", headers: pteroHeaders
+            });
+          } catch (e) {}
         }
+        await prisma.server.update({
+          where: { id: server.id },
+          data: { suspended: true, status: "suspended", suspendedAt: new Date() }
+        });
+        suspended++;
+      }
+    } else if (server.suspended && server.suspendedAt) {
+      const hoursSinceSuspension = (Date.now() - new Date(server.suspendedAt).getTime()) / (1000 * 60 * 60);
+      const deletionLimit = settings.deleteAfterHours || 48;
+
+      if (hoursSinceSuspension >= deletionLimit) {
+        if (server.pteroId) {
+          try {
+            await fetch(`${cleanUrl}/api/application/servers/${server.pteroId}`, {
+              method: "DELETE", headers: pteroHeaders
+            });
+          } catch (e) {}
+        }
+        await prisma.server.delete({ where: { id: server.id } });
+        deleted++;
+      }
     }
   }
 
-  return NextResponse.json({ 
-      message: "Billing run complete", 
-      processed, 
-      suspended, 
-      deleted 
+  return NextResponse.json({
+    message: "Billing run complete",
+    processed,
+    suspended,
+    deleted
   });
 }

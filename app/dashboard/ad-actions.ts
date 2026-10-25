@@ -6,18 +6,95 @@ import { revalidatePath } from "next/cache";
 
 const prisma = new PrismaClient();
 
-export async function rewardAdWatch() {
+const REQUIRED_WATCH_SECONDS = 30;
+
+export async function startAdWatch() {
   const session = await getServerSession(authOptions);
-  if (!session || !session.user) return { error: "Not logged in" };
+  if (!session || !session.user) {
+    return { error: "Not logged in" };
+  }
+
+  const userId = (session.user as any).id;
+  const now = new Date();
+
+  await prisma.user.update({
+    where: { id: userId },
+    data: { lastAdWatchAt: now }
+  });
+
+  return { 
+    success: true, 
+    startTime: now.getTime(),
+    requiredSeconds: REQUIRED_WATCH_SECONDS 
+  };
+}
+
+export async function cancelAdWatch() {
+  const session = await getServerSession(authOptions);
+  if (!session || !session.user) return;
+
+  const userId = (session.user as any).id;
+  try {
+    await prisma.user.update({
+      where: { id: userId },
+      data: { lastAdWatchAt: null }
+    });
+  } catch (e) {
+    // Ignore error if user doesn't exist
+  }
+  return { success: true };
+}
+
+export async function verifyAndRewardAdWatch() {
+  const session = await getServerSession(authOptions);
+  if (!session || !session.user) {
+    return { error: "Not logged in. Please sign in again." };
+  }
+
+  const userId = (session.user as any).id;
+  const user = await prisma.user.findUnique({
+    where: { id: userId }
+  });
+
+  if (!user || !user.lastAdWatchAt) {
+    return { error: "No active ad watch session found. Please click 'Watch Ad' and keep the ad open!" };
+  }
+
+  const elapsedMs = Date.now() - new Date(user.lastAdWatchAt).getTime();
+  const elapsedSec = Math.floor(elapsedMs / 1000);
+
+  if (elapsedSec < REQUIRED_WATCH_SECONDS) {
+    const remaining = REQUIRED_WATCH_SECONDS - elapsedSec;
+    return { 
+      error: `Verification failed! You must wait at least 30s on the ad. Please wait ${remaining} more second(s).` 
+    };
+  }
+
+  if (elapsedSec > 900) {
+    // 15 minutes max window
+    await prisma.user.update({
+      where: { id: userId },
+      data: { lastAdWatchAt: null }
+    });
+    return { error: "Ad session expired. Please watch the ad again to earn coins." };
+  }
 
   const settings = await prisma.settings.findFirst();
   const rewardAmount = settings?.adCoins || 15;
 
-  await prisma.user.update({
-    where: { id: (session.user as any).id },
-    data: { coins: { increment: rewardAmount } }
+  // Reward coins and reset session
+  const updatedUser = await prisma.user.update({
+    where: { id: userId },
+    data: { 
+      coins: { increment: rewardAmount },
+      lastAdWatchAt: null
+    }
   });
 
   revalidatePath("/dashboard");
-  return { success: true, amount: rewardAmount };
+  return { 
+    success: true, 
+    amount: rewardAmount,
+    newBalance: updatedUser.coins 
+  };
 }

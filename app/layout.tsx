@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Codespace Dashboard",
+  title: "Blackflame Studio Dashboard",
   description: "Professional Hosting Panel",
 };
 

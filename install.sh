@@ -1,6 +1,6 @@
 #!/bin/bash
 echo -e "\e[34m=========================================\e[0m"
-echo -e "\e[36m   Codespace Dashboard Auto-Installer\e[0m"
+echo -e "\e[36m   Blackflame Studio Dashboard Installer\e[0m"
 echo -e "\e[34m=========================================\e[0m"
 
 echo -e "\e[32m[1/5] Installing Node.js 20, Git, and PM2...\e[0m"
@@ -19,7 +19,9 @@ read -p "Enter your Discord Client ID: " DISCORD_ID
 read -p "Enter your Discord Client Secret: " DISCORD_SECRET
 read -p "Enter your Discord Guild ID: " GUILD_ID
 read -p "Enter your Discord Bot Token: " BOT_TOKEN
-read -p "Enter your NextAuth URL (e.g., https://dashboard.codespaceide.online): " AUTH_URL
+read -p "Enter your Admin Discord User ID: " ADMIN_DISCORD_ID
+read -p "Enter your Discord Server Invite URL (e.g., https://discord.gg/your-invite): " DISCORD_INVITE
+read -p "Enter your NextAuth URL (e.g., https://dashboard.yourdomain.com): " AUTH_URL
 read -p "Enter your Pterodactyl Panel URL: " PTERO_URL
 read -p "Enter your Pterodactyl API Key: " PTERO_KEY
 
@@ -36,6 +38,7 @@ DISCORD_CLIENT_SECRET="$DISCORD_SECRET"
 DISCORD_GUILD_ID="$GUILD_ID"
 DISCORD_BOT_TOKEN="$BOT_TOKEN"
 ADMIN_DISCORD_ID="$ADMIN_DISCORD_ID"
+NEXT_PUBLIC_DISCORD_INVITE_URL="$DISCORD_INVITE"
 
 NEXTAUTH_SECRET="$AUTH_SECRET"
 NEXTAUTH_URL="$AUTH_URL"
