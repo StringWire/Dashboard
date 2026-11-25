@@ -1,7 +1,5 @@
-import { PrismaClient } from "@prisma/client";
 import { redirect } from "next/navigation";
-
-const prisma = new PrismaClient();
+import { prisma } from "./prisma";
 
 // Cache to prevent hitting Discord API rate limits on every rapid refresh (30s TTL)
 const guildMemberCache = new Map<string, { inGuild: boolean; checkedAt: number }>();
@@ -24,7 +22,7 @@ export async function checkAndEnforceGuildMembership(userId: string) {
 
   // Look up user's linked Discord account ID
   const account = await prisma.account.findFirst({
-    where: { userId: userId, provider: "discord" }
+    where: { userId: userId, provider: "discord" },
   });
 
   const discordUserId = account?.providerAccountId;
@@ -66,9 +64,8 @@ export async function checkAndEnforceGuildMembership(userId: string) {
 
 async function forceLogoutUser(userId: string) {
   try {
-    // Delete all NextAuth sessions for this user in the database
     await prisma.session.deleteMany({
-      where: { userId: userId }
+      where: { userId: userId },
     });
   } catch (err) {
     console.error("Failed to delete user sessions:", err);

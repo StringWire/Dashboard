@@ -5,6 +5,7 @@
  * 0 * * * * cd /root/host-dashboard && /usr/bin/node worker.js >> /var/log/dashboard-billing.log 2>&1
  */
 
+try { require('dotenv').config({ quiet: true }); } catch (_) {}
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
 

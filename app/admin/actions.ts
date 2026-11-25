@@ -1,40 +1,46 @@
 "use server";
-import { PrismaClient } from "@prisma/client";
 import { revalidatePath } from "next/cache";
-
-const prisma = new PrismaClient();
+import { prisma } from "@/lib/prisma";
+import { requireAdminAction } from "@/lib/admin-auth";
+import { runBillingCycle } from "@/lib/billing";
 
 // --- MASTER SETTINGS ---
 export async function saveSettings(formData: FormData) {
+  await requireAdminAction();
+
+  const existing = await prisma.settings.findFirst();
+  const submittedKey = (formData.get("pteroApiKey") as string | null)?.trim() || "";
+
   const data = {
-    pteroUrl: formData.get("pteroUrl") as string,
-    pteroApiKey: formData.get("pteroApiKey") as string,
-    adLink: formData.get("adLink") as string,
+    pteroUrl: (formData.get("pteroUrl") as string) || "",
+    pteroApiKey: submittedKey || existing?.pteroApiKey || "",
+    adLink: (formData.get("adLink") as string) || "",
     adCoins: Number(formData.get("adCoins")) || 10,
     maxServers: Number(formData.get("maxServers")) || 3,
     deleteAfterHours: Number(formData.get("deleteAfterHours")) || 48,
   };
 
-  const existing = await prisma.settings.findFirst();
   if (existing) {
     await prisma.settings.update({ where: { id: existing.id }, data });
   } else {
     await prisma.settings.create({ data });
   }
-  
+
   revalidatePath("/admin");
   revalidatePath("/dashboard");
 }
 
 // --- COIN MANAGEMENT ---
 export async function addCoinsToUser(formData: FormData) {
+  await requireAdminAction();
+
   const userId = formData.get("userId") as string;
   const amount = Math.abs(parseInt(formData.get("amount") as string) || 0);
   if (!userId || amount <= 0) return;
 
   await prisma.user.update({
     where: { id: userId },
-    data: { coins: { increment: amount } }
+    data: { coins: { increment: amount } },
   });
 
   revalidatePath("/admin");
@@ -42,6 +48,8 @@ export async function addCoinsToUser(formData: FormData) {
 }
 
 export async function removeCoinsFromUser(formData: FormData) {
+  await requireAdminAction();
+
   const userId = formData.get("userId") as string;
   const amount = Math.abs(parseInt(formData.get("amount") as string) || 0);
   if (!userId || amount <= 0) return;
@@ -51,7 +59,7 @@ export async function removeCoinsFromUser(formData: FormData) {
     const newBalance = Math.max(0, (user.coins ?? 0) - amount);
     await prisma.user.update({
       where: { id: userId },
-      data: { coins: newBalance }
+      data: { coins: newBalance },
     });
   }
 
@@ -60,13 +68,15 @@ export async function removeCoinsFromUser(formData: FormData) {
 }
 
 export async function setCoinsForUser(formData: FormData) {
+  await requireAdminAction();
+
   const userId = formData.get("userId") as string;
   const amount = Math.max(0, parseInt(formData.get("amount") as string) || 0);
   if (!userId) return;
 
   await prisma.user.update({
     where: { id: userId },
-    data: { coins: amount }
+    data: { coins: amount },
   });
 
   revalidatePath("/admin");
@@ -75,6 +85,8 @@ export async function setCoinsForUser(formData: FormData) {
 
 // --- SERVER MANAGEMENT (CREATE & DELETE & SUSPEND) ---
 export async function adminDeleteServer(formData: FormData) {
+  await requireAdminAction();
+
   const serverId = formData.get("serverId") as string;
   if (!serverId) return;
 
@@ -87,9 +99,9 @@ export async function adminDeleteServer(formData: FormData) {
       await fetch(`${cleanUrl}/api/application/servers/${server.pteroId}`, {
         method: "DELETE",
         headers: {
-          "Authorization": `Bearer ${settings.pteroApiKey}`,
-          "Accept": "Application/vnd.pterodactyl.v1+json"
-        }
+          Authorization: `Bearer ${settings.pteroApiKey}`,
+          Accept: "Application/vnd.pterodactyl.v1+json",
+        },
       });
     } catch (err) {
       console.error("Error deleting server from Pterodactyl:", err);
@@ -103,6 +115,8 @@ export async function adminDeleteServer(formData: FormData) {
 }
 
 export async function adminToggleSuspendServer(formData: FormData) {
+  await requireAdminAction();
+
   const serverId = formData.get("serverId") as string;
   if (!serverId) return;
 
@@ -112,36 +126,40 @@ export async function adminToggleSuspendServer(formData: FormData) {
 
   const cleanUrl = settings.pteroUrl.replace(/\/+$/, "");
   const pteroHeaders = {
-    "Authorization": `Bearer ${settings.pteroApiKey}`,
+    Authorization: `Bearer ${settings.pteroApiKey}`,
     "Content-Type": "application/json",
-    "Accept": "Application/vnd.pterodactyl.v1+json"
+    Accept: "Application/vnd.pterodactyl.v1+json",
   };
 
   if (server.suspended) {
-    // Unsuspend
     if (server.pteroId) {
       try {
         await fetch(`${cleanUrl}/api/application/servers/${server.pteroId}/unsuspend`, {
-          method: "POST", headers: pteroHeaders
+          method: "POST",
+          headers: pteroHeaders,
         });
-      } catch (err) {}
+      } catch (err) {
+        console.error("Error unsuspending server in Pterodactyl:", err);
+      }
     }
     await prisma.server.update({
       where: { id: serverId },
-      data: { suspended: false, status: "running", suspendedAt: null }
+      data: { suspended: false, status: "running", suspendedAt: null },
     });
   } else {
-    // Suspend
     if (server.pteroId) {
       try {
         await fetch(`${cleanUrl}/api/application/servers/${server.pteroId}/suspend`, {
-          method: "POST", headers: pteroHeaders
+          method: "POST",
+          headers: pteroHeaders,
         });
-      } catch (err) {}
+      } catch (err) {
+        console.error("Error suspending server in Pterodactyl:", err);
+      }
     }
     await prisma.server.update({
       where: { id: serverId },
-      data: { suspended: true, status: "suspended", suspendedAt: new Date() }
+      data: { suspended: true, status: "suspended", suspendedAt: new Date() },
     });
   }
 
@@ -150,6 +168,8 @@ export async function adminToggleSuspendServer(formData: FormData) {
 }
 
 export async function adminCreateServer(formData: FormData) {
+  await requireAdminAction();
+
   const userId = formData.get("userId") as string;
   const eggId = formData.get("eggId") as string;
   const nodeId = formData.get("nodeId") as string;
@@ -164,16 +184,22 @@ export async function adminCreateServer(formData: FormData) {
 
   const cleanUrl = settings.pteroUrl.replace(/\/+$/, "");
   const pteroHeaders = {
-    "Authorization": `Bearer ${settings.pteroApiKey}`,
+    Authorization: `Bearer ${settings.pteroApiKey}`,
     "Content-Type": "application/json",
-    "Accept": "Application/vnd.pterodactyl.v1+json"
+    Accept: "Application/vnd.pterodactyl.v1+json",
   };
 
   const userEmail = user.email || `user_${user.id.substring(0, 6)}@blackflamestudio.local`;
-  const username = (user.name ? user.name.replace(/[^a-zA-Z0-9]/g, "") : "") || userEmail.split("@")[0].replace(/[^a-zA-Z0-9]/g, "") || `user${user.id.substring(0, 5)}`;
-  
+  const username =
+    (user.name ? user.name.replace(/[^a-zA-Z0-9]/g, "") : "") ||
+    userEmail.split("@")[0].replace(/[^a-zA-Z0-9]/g, "") ||
+    `user${user.id.substring(0, 5)}`;
+
   let pteroUserId: number | null = null;
-  const searchRes = await fetch(`${cleanUrl}/api/application/users?filter[email]=${encodeURIComponent(userEmail)}`, { headers: pteroHeaders });
+  const searchRes = await fetch(
+    `${cleanUrl}/api/application/users?filter[email]=${encodeURIComponent(userEmail)}`,
+    { headers: pteroHeaders }
+  );
   if (searchRes.ok) {
     const sData = await searchRes.json();
     pteroUserId = sData?.data?.[0]?.attributes?.id;
@@ -182,31 +208,36 @@ export async function adminCreateServer(formData: FormData) {
   if (!pteroUserId) {
     const panelPass = user.panelPassword || "AdminPass123!X9";
     const cRes = await fetch(`${cleanUrl}/api/application/users`, {
-      method: "POST", headers: pteroHeaders,
+      method: "POST",
+      headers: pteroHeaders,
       body: JSON.stringify({
-        email: userEmail, username,
-        first_name: user.name || "Customer", last_name: "User",
-        password: panelPass
-      })
+        email: userEmail,
+        username,
+        first_name: user.name || "Customer",
+        last_name: "User",
+        password: panelPass,
+      }),
     });
     const cData = await cRes.json();
     pteroUserId = cData?.attributes?.id;
   }
   if (!pteroUserId) return;
 
-  const eggDetailsRes = await fetch(`${cleanUrl}/api/application/nests/${egg.pteroNestId}/eggs/${egg.pteroEggId}?include=variables`, {
-    headers: pteroHeaders
-  });
+  const eggDetailsRes = await fetch(
+    `${cleanUrl}/api/application/nests/${egg.pteroNestId}/eggs/${egg.pteroEggId}?include=variables`,
+    { headers: pteroHeaders }
+  );
   const eggDetails = await eggDetailsRes.json();
   if (!eggDetails?.attributes) return;
 
-  const envVars: any = {};
+  const envVars: Record<string, string> = {};
   for (const v of eggDetails.attributes.relationships?.variables?.data || []) {
     envVars[v.attributes.env_variable] = v.attributes.default_value;
   }
 
   const pteroServerRes = await fetch(`${cleanUrl}/api/application/servers`, {
-    method: "POST", headers: pteroHeaders,
+    method: "POST",
+    headers: pteroHeaders,
     body: JSON.stringify({
       name: serverName,
       user: pteroUserId,
@@ -215,12 +246,16 @@ export async function adminCreateServer(formData: FormData) {
       startup: eggDetails.attributes.startup,
       environment: envVars,
       limits: {
-        memory: egg.ram, swap: 0, disk: egg.disk, io: 500, cpu: egg.cpu,
-        threads: egg.cpuPinning === "" ? null : egg.cpuPinning
+        memory: egg.ram,
+        swap: 0,
+        disk: egg.disk,
+        io: 500,
+        cpu: egg.cpu,
+        threads: egg.cpuPinning === "" ? null : egg.cpuPinning,
       },
       feature_limits: { databases: egg.databases, backups: egg.backups, allocations: egg.allocations },
-      deploy: { locations: [1], dedicated_ip: false, port_range: [] }
-    })
+      deploy: { locations: [1], dedicated_ip: false, port_range: [] },
+    }),
   });
 
   const pteroServerData = await pteroServerRes.json().catch(() => ({}));
@@ -232,8 +267,8 @@ export async function adminCreateServer(formData: FormData) {
         nodeId: node.id,
         eggId: egg.id,
         status: "provisioning",
-        pteroId: pteroServerData.attributes.id
-      }
+        pteroId: pteroServerData.attributes.id,
+      },
     });
   }
 
@@ -243,10 +278,11 @@ export async function adminCreateServer(formData: FormData) {
 
 // --- CUSTOMER ACCOUNT DELETION ---
 export async function adminDeleteUser(formData: FormData) {
+  await requireAdminAction();
+
   const userId = formData.get("userId") as string;
   if (!userId) return;
 
-  // Delete all servers of this user first
   const userServers = await prisma.server.findMany({ where: { userId } });
   const settings = await prisma.settings.findFirst();
 
@@ -257,9 +293,14 @@ export async function adminDeleteUser(formData: FormData) {
         try {
           await fetch(`${cleanUrl}/api/application/servers/${s.pteroId}`, {
             method: "DELETE",
-            headers: { "Authorization": `Bearer ${settings.pteroApiKey}`, "Accept": "Application/vnd.pterodactyl.v1+json" }
+            headers: {
+              Authorization: `Bearer ${settings.pteroApiKey}`,
+              Accept: "Application/vnd.pterodactyl.v1+json",
+            },
           });
-        } catch (err) {}
+        } catch (err) {
+          console.error("Error deleting user server from Pterodactyl:", err);
+        }
       }
     }
   }
@@ -275,6 +316,8 @@ export async function adminDeleteUser(formData: FormData) {
 
 // --- NODES & EGGS ---
 export async function addNode(formData: FormData) {
+  await requireAdminAction();
+
   await prisma.node.create({
     data: {
       name: formData.get("name") as string,
@@ -282,19 +325,23 @@ export async function addNode(formData: FormData) {
       ram: Number(formData.get("ram")),
       maxServers: Number(formData.get("maxServers")) || 15,
       ramUsed: 0,
-    }
+    },
   });
   revalidatePath("/admin");
   revalidatePath("/dashboard");
 }
 
 export async function deleteNode(formData: FormData) {
+  await requireAdminAction();
+
   await prisma.node.delete({ where: { id: formData.get("id") as string } });
   revalidatePath("/admin");
   revalidatePath("/dashboard");
 }
 
 export async function addEgg(formData: FormData) {
+  await requireAdminAction();
+
   await prisma.egg.create({
     data: {
       name: formData.get("name") as string,
@@ -308,86 +355,29 @@ export async function addEgg(formData: FormData) {
       databases: Number(formData.get("databases")) || 1,
       allocations: Number(formData.get("allocations")) || 1,
       cpuPinning: (formData.get("cpuPinning") as string) || "",
-    }
+    },
   });
   revalidatePath("/admin");
   revalidatePath("/dashboard");
 }
 
 export async function deleteEgg(formData: FormData) {
+  await requireAdminAction();
+
   await prisma.egg.delete({ where: { id: formData.get("id") as string } });
   revalidatePath("/admin");
   revalidatePath("/dashboard");
 }
 
-export async function adminRunBillingCycle(formData?: FormData): Promise<void> {
-  const settings = await prisma.settings.findFirst();
-  if (!settings || !settings.pteroUrl || !settings.pteroApiKey) return;
+export async function adminRunBillingCycle(): Promise<void> {
+  await requireAdminAction();
 
-  const cleanUrl = settings.pteroUrl.replace(/\/+$/, "");
-  const pteroHeaders = {
-    "Authorization": `Bearer ${settings.pteroApiKey}`,
-    "Content-Type": "application/json",
-    "Accept": "Application/vnd.pterodactyl.v1+json"
-  };
-
-  const allServers = await prisma.server.findMany({
-    include: { egg: true }
-  });
-
-  let processed = 0;
-  let suspended = 0;
-  let deleted = 0;
-
-  for (const server of allServers) {
-    const hourlyCost = server.egg?.price ?? 10;
-
-    if (!server.suspended) {
-      const freshUser = await prisma.user.findUnique({
-        where: { id: server.userId },
-        select: { id: true, coins: true }
-      });
-      const currentCoins = freshUser?.coins ?? 0;
-
-      if (currentCoins >= hourlyCost) {
-        await prisma.user.update({
-          where: { id: server.userId },
-          data: { coins: { decrement: hourlyCost } }
-        });
-        processed++;
-      } else {
-        if (server.pteroId) {
-          try {
-            await fetch(`${cleanUrl}/api/application/servers/${server.pteroId}/suspend`, {
-              method: "POST", headers: pteroHeaders
-            });
-          } catch (e) {}
-        }
-        await prisma.server.update({
-          where: { id: server.id },
-          data: { suspended: true, status: "suspended", suspendedAt: new Date() }
-        });
-        suspended++;
-      }
-    } else if (server.suspended && server.suspendedAt) {
-      const hoursSinceSuspension = (Date.now() - new Date(server.suspendedAt).getTime()) / (1000 * 60 * 60);
-      const deletionLimit = settings.deleteAfterHours || 48;
-
-      if (hoursSinceSuspension >= deletionLimit) {
-        if (server.pteroId) {
-          try {
-            await fetch(`${cleanUrl}/api/application/servers/${server.pteroId}`, {
-              method: "DELETE", headers: pteroHeaders
-            });
-          } catch (e) {}
-        }
-        await prisma.server.delete({ where: { id: server.id } });
-        deleted++;
-      }
-    }
+  try {
+    await runBillingCycle(true);
+  } catch (err) {
+    console.error("Manual billing cycle error:", err);
   }
 
   revalidatePath("/admin");
   revalidatePath("/dashboard");
-  return;
 }

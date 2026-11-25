@@ -31,7 +31,7 @@ A high-performance, automated hosting dashboard built with **Next.js (App Router
 - Glassmorphic `AdNoticeModal` available on-demand inside the dashboard.
 
 ### 👑 Master Admin Portal (`/admin`)
-- **Persistent Admin Access**: Set `ADMIN_DISCORD_ID` in `.env` to automatically promote and maintain Master Admin privileges on every login.
+- **Protected Admin Access**: `/admin` and all admin actions strictly require an authenticated user with `role = "ADMIN"` (`ADMIN_DISCORD_ID` in `.env` auto-promotes your Discord account on login).
 - **Node & Egg Management**: Configure nodes, memory allocations, server limits, and hourly coin rates.
 - **Manual Billing Cycles**: One-click action to manually trigger billing and suspension sweeps.
 - **Live Node Utilization**: Dynamic server count and percentage allocation tracking per node.
@@ -40,101 +40,49 @@ A high-performance, automated hosting dashboard built with **Next.js (App Router
 
 ## 🏗️ Architecture & Requirements
 
-- **Framework**: Next.js 15+ (App Router)
-- **Database**: MongoDB 6.0+ configured with Replica Set `rs0` (required for Prisma multi-document transactions)
+- **Framework**: Next.js 16+ (App Router)
+- **Database**: MongoDB 7+ configured with Replica Set `rs0` (required for Prisma multi-document transactions)
 - **ORM**: Prisma 5+
-- **Process Manager**: PM2
+- **Process Manager**: PM2 (auto-installed if missing)
 - **Panel Compatibility**: Pterodactyl Panel 1.x (Application API)
 
 ---
 
-## ⚡ One-Click Automated VPS Installer (Recommended)
+## ⚡ One-Click Automated Fresh VPS Installer
 
-To deploy the dashboard on a fresh Ubuntu VPS:
+To deploy the entire dashboard stack from scratch on a fresh Ubuntu / Debian VPS (automatically sets up Node.js 20, PM2, Docker + MongoDB `rs0`, `.env`, Prisma, build, cron, and optional Nginx + SSL):
 
 ```bash
 apt update && apt upgrade -y
-bash <(curl -s https://raw.githubusercontent.com/StringWire/Dashboard/main/install.sh)
+bash <(curl -sSL https://raw.githubusercontent.com/StringWire/Dashboard/main/install.sh)
 ```
 
-The installer will automatically:
-1. Install Node.js 20 LTS, Git, and PM2.
-2. Clone the repository to `/root/host-dashboard`.
-3. Prompt for your MongoDB, Discord OAuth, and Pterodactyl credentials.
-4. Auto-generate a secure 32-byte `NEXTAUTH_SECRET`.
-5. Run Prisma database migrations and build the production bundle.
-6. Configure PM2 for automatic process management on boot.
-7. Install the hourly billing worker into the system crontab.
+What `install.sh` handles automatically:
+1. Installs Node.js 20 LTS, Git, OpenSSL, and **auto-installs PM2** (or keeps existing PM2 and registers the `dashboard` process).
+2. Auto-provisions Docker + MongoDB with Replica Set `rs0` initialized (`127.0.0.1:27017`) — or lets you supply an external MongoDB URI.
+3. Clones the repository to `/root/host-dashboard` (or detects existing installation to run `update.sh`).
+4. Prompts for your Discord OAuth, Bot Token, Admin ID, and Pterodactyl credentials, while auto-generating `NEXTAUTH_SECRET` and `CRON_SECRET`.
+5. Pushes Prisma schema, builds production Next.js assets, registers `dashboard` in PM2 (with `pm2 startup` persistence), installs the hourly billing cron, and optionally sets up Nginx + Let's Encrypt / SSL.
 
 ---
 
-## 💻 Manual Installation & Development Setup
+## 🔄 One-Command Easy Update
 
-### 1. Clone the Repository
+Whenever new updates are pushed to GitHub, update your running VPS in **one command** with zero `.env` or database loss:
+
 ```bash
-git clone https://github.com/StringWire/Dashboard.git
-cd Dashboard
+cd /root/host-dashboard && bash update.sh
 ```
 
-### 2. Install Dependencies
+Or run remotely from anywhere:
 ```bash
-npm install
+bash <(curl -sSL https://raw.githubusercontent.com/StringWire/Dashboard/main/update.sh)
 ```
 
-### 3. Configure Environment Variables
-Copy `.env.example` to `.env`:
-```bash
-cp .env.example .env
-```
-
-Edit `.env` and fill in your details:
-```env
-# Database (MongoDB Replica Set 'rs0' required)
-DATABASE_URL="mongodb://127.0.0.1:27017/dashboard?replicaSet=rs0&directConnection=true"
-
-# NextAuth Authentication
-NEXTAUTH_SECRET="your-random-32-char-secret"
-NEXTAUTH_URL="https://dashboard.yourdomain.com"
-
-# Discord OAuth & Server Gatekeeper
-DISCORD_CLIENT_ID="your_discord_client_id"
-DISCORD_CLIENT_SECRET="your_discord_client_secret"
-DISCORD_GUILD_ID="your_discord_guild_id"
-DISCORD_BOT_TOKEN="your_discord_bot_token"
-ADMIN_DISCORD_ID="your_admin_discord_user_id"
-NEXT_PUBLIC_DISCORD_INVITE_URL="https://discord.gg/your-invite"
-
-# Pterodactyl Application API Integration
-PTERODACTYL_URL="https://panel.yourdomain.com"
-PTERODACTYL_API_KEY="ptlc_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-```
-
-### 4. Push Prisma Database Schema
-```bash
-npx prisma generate
-npx prisma db push
-```
-
-### 5. Build & Start the Application
-```bash
-# Production Build
-npm run build
-
-# Start with PM2
-pm2 start npm --name "dashboard" -- start
-pm2 save
-pm2 startup
-```
-
-### 6. Configure Background Billing Engine Crontab
-Add the billing worker to your root crontab:
-```bash
-crontab -e
-```
-Add the following line:
-```cron
-0 * * * * cd /root/host-dashboard && /usr/bin/node worker.js >> /var/log/dashboard-billing.log 2>&1
-```
+Options for `update.sh`:
+- `--stash` — Stashes any local edits before pulling updates.
+- `--force` — Resets tracked files cleanly to `origin/main` (always preserves `.env` and backs it up to `.env.bak`).
+- `--dir /custom/path` — Specify a custom install directory.
 
 ---
 
@@ -145,6 +93,7 @@ Add the following line:
 | `DATABASE_URL` | MongoDB connection URI with Replica Set enabled (`replicaSet=rs0`) |
 | `NEXTAUTH_SECRET` | Secure 32-character random string used for session encryption |
 | `NEXTAUTH_URL` | Canonical public URL of your dashboard (e.g. `https://dashboard.example.com`) |
+| `CRON_SECRET` | Bearer secret used to authorize `/api/billing` requests |
 | `DISCORD_CLIENT_ID` | OAuth2 Client ID from Discord Developer Portal |
 | `DISCORD_CLIENT_SECRET` | OAuth2 Client Secret from Discord Developer Portal |
 | `DISCORD_GUILD_ID` | Discord Server ID required for the Gatekeeper check |
@@ -152,7 +101,7 @@ Add the following line:
 | `ADMIN_DISCORD_ID` | Master Admin's Discord User ID (automatically granted ADMIN role on login) |
 | `NEXT_PUBLIC_DISCORD_INVITE_URL` | Public invite link for users directed to join your Discord server |
 | `PTERODACTYL_URL` | Full URL to your Pterodactyl Panel (e.g. `https://panel.example.com`) |
-| `PTERODACTYL_API_KEY` | Pterodactyl Application API Key (`ptlc_...`) with full permissions |
+| `PTERODACTYL_API_KEY` | Pterodactyl Application API Key (`ptla_...`) with full permissions |
 
 ---
 
@@ -163,14 +112,14 @@ Add the following line:
 # View live application logs
 pm2 logs dashboard
 
-# Restart dashboard after code or environment variable changes
+# Restart dashboard after environment variable edits
 pm2 restart dashboard --update-env
 
 # Check process status and memory usage
 pm2 status
 ```
 
-### MongoDB Database Commands
+### MongoDB & Billing Worker Commands
 ```bash
 # Check if MongoDB container is healthy
 docker ps | grep mongodb
@@ -178,15 +127,14 @@ docker ps | grep mongodb
 # Open interactive MongoDB terminal
 docker exec -it mongodb mongosh dashboard
 
+# Manually run a billing sweep
+cd /root/host-dashboard && npm run billing
+
 # Check billing worker logs
 tail -n 50 /var/log/dashboard-billing.log
 ```
 
----
-
-## 🔒 Security Best Practices
-
-- **Never commit `.env` or sensitive credentials** to version control.
-- Ensure MongoDB is bound exclusively to `127.0.0.1` and not exposed to the public internet.
-- Restrict Pterodactyl Application API key permissions to only the necessary resources.
-- Use a reverse proxy (e.g., Nginx, Caddy, or Cloudflare) with valid SSL/TLS certificates.
+### Health Endpoint
+```bash
+curl -s http://127.0.0.1:3000/api/health
+```

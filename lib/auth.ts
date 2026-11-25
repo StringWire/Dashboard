@@ -1,9 +1,7 @@
 import { NextAuthOptions } from "next-auth";
 import DiscordProvider from "next-auth/providers/discord";
 import { PrismaAdapter } from "@next-auth/prisma-adapter";
-import { PrismaClient } from "@prisma/client";
-
-const prisma = new PrismaClient();
+import { prisma } from "./prisma";
 
 export const authOptions: NextAuthOptions = {
   adapter: PrismaAdapter(prisma),
@@ -61,7 +59,7 @@ export const authOptions: NextAuthOptions = {
         try {
           await prisma.user.update({
             where: { email: user.email! },
-            data: { role: 'ADMIN' } 
+            data: { role: "ADMIN" },
           });
           console.log(`⭐ Master Admin ${user.name} has entered the dashboard!`);
         } catch (error) {
@@ -71,7 +69,7 @@ export const authOptions: NextAuthOptions = {
 
       return true;
     },
-    
+
     async session({ session, user }: any) {
       if (session.user) {
         session.user.id = user.id;
@@ -79,7 +77,7 @@ export const authOptions: NextAuthOptions = {
         session.user.coins = user.coins;
       }
       return session;
-    }
+    },
   },
   secret: process.env.NEXTAUTH_SECRET,
 };

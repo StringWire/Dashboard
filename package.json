@@ -1,12 +1,14 @@
 {
   "name": "host-dashboard",
-  "version": "0.1.0",
+  "version": "2.1.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "billing": "node worker.js",
+    "update": "bash update.sh"
   },
   "dependencies": {
     "@fingerprintjs/fingerprintjs": "^5.2.0",

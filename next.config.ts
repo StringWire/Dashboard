@@ -1,8 +1,11 @@
 import type { NextConfig } from "next";
 
+const devOrigins = process.env.DEV_ORIGIN
+  ? process.env.DEV_ORIGIN.split(",").map((s) => s.trim()).filter(Boolean)
+  : [];
+
 const nextConfig: NextConfig = {
-  // Fixed: Moved to top-level to stop the "Unrecognized key" error
-  allowedDevOrigins: ['37.114.37.246'],
+  ...(devOrigins.length > 0 ? { allowedDevOrigins: devOrigins } : {}),
 };
 
 export default nextConfig;

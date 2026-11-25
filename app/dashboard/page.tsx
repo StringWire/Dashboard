@@ -1,6 +1,6 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "../../lib/auth";
-import { PrismaClient } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
 import DeployForm from "../components/DeployForm";
 import ServerList from "../components/ServerList";
@@ -8,8 +8,6 @@ import AdButton from "../components/AdButton";
 import ResetPasswordButton from "../components/ResetPasswordButton";
 import AdNoticeModal from "../components/AdNoticeModal";
 import { checkAndEnforceGuildMembership } from "../../lib/discord-gate";
-
-const prisma = new PrismaClient();
 
 export default async function Dashboard() {
   const session = await getServerSession(authOptions);

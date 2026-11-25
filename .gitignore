@@ -11,6 +11,7 @@
 
 # Environment Variables & Secrets (CRITICAL: NEVER COMMIT)
 .env
+.env.bak*
 .env*.local
 .env.local
 .env.development

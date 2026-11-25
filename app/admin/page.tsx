@@ -1,4 +1,5 @@
-import { PrismaClient } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { requireAdminPage } from "@/lib/admin-auth";
 import { 
   saveSettings, 
   addNode, 
@@ -15,9 +16,10 @@ import {
   adminRunBillingCycle
 } from "./actions";
 
-const prisma = new PrismaClient();
+export const dynamic = "force-dynamic";
 
 export default async function AdminDashboard() {
+  await requireAdminPage();
   const settings = await prisma.settings.findFirst();
   const nodes = await prisma.node.findMany({
     include: { servers: true }
@@ -370,7 +372,7 @@ export default async function AdminDashboard() {
               </div>
               <div>
                 <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">App API Key</label>
-                <input name="pteroApiKey" type="password" defaultValue={settings?.pteroApiKey || ""} className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2 mt-1 outline-none focus:border-indigo-500 text-sm text-white" />
+                <input name="pteroApiKey" type="password" defaultValue="" placeholder={settings?.pteroApiKey ? "•••••••••••••••• (saved - leave blank to keep)" : "ptla_xxxxxxxxxxxxxxxx"} className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2 mt-1 outline-none focus:border-indigo-500 text-sm text-white" />
               </div>
             </div>
             <div>
