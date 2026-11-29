@@ -39,6 +39,15 @@ npm_safe() {
   env npm_config_allow_remote=all npm "$@"
 }
 
+escape_env_val() {
+  local v="$1"
+  v="${v//\\/\\\\}"
+  v="${v//\"/\\\"}"
+  v="${v//$/\\$}"
+  v="${v//\`/\\\`}"
+  printf '%s' "$v"
+}
+
 prompt_input() {
   local prompt_text="$1"
   local default_val="${2:-}"
@@ -102,9 +111,9 @@ if [ -d "$INSTALL_DIR/.git" ] && [ -f "$INSTALL_DIR/package.json" ]; then
 fi
 
 # ------------------------------------------------------------------------------
-# [1/7] System Prerequisites & Node.js 20 LTS
+# [1/8] System Prerequisites & Node.js 20 LTS
 # ------------------------------------------------------------------------------
-log_info "[1/7] Checking system packages & Node.js..."
+log_info "[1/8] Checking system packages & Node.js..."
 export DEBIAN_FRONTEND=noninteractive
 run_priv apt-get update -qq
 run_priv apt-get install -y -qq curl git openssl ca-certificates gnupg
@@ -128,9 +137,9 @@ else
 fi
 
 # ------------------------------------------------------------------------------
-# [2/7] Auto-Install PM2 (or keep existing PM2)
+# [2/8] Auto-Install PM2 (or keep existing PM2)
 # ------------------------------------------------------------------------------
-log_info "[2/7] Checking PM2 process manager..."
+log_info "[2/8] Checking PM2 process manager..."
 if command -v pm2 >/dev/null 2>&1; then
   log_ok "PM2 $(pm2 -v) is already installed. Will add/update '${PM2_NAME}' in PM2."
 else
@@ -140,9 +149,9 @@ else
 fi
 
 # ------------------------------------------------------------------------------
-# [3/7] Clone or Sync Repository
+# [3/8] Clone or Sync Repository
 # ------------------------------------------------------------------------------
-log_info "[3/7] Fetching Blackflame Studio Dashboard from GitHub..."
+log_info "[3/8] Fetching Dashboard from GitHub..."
 if [ -d "$INSTALL_DIR/.git" ]; then
   cd "$INSTALL_DIR"
   git fetch origin "$BRANCH"
@@ -156,13 +165,13 @@ else
   git clone -b "$BRANCH" "$REPO_URL" "$INSTALL_DIR"
   cd "$INSTALL_DIR"
 fi
-chmod +x "$INSTALL_DIR/install.sh" "$INSTALL_DIR/update.sh" 2>/dev/null || true
+chmod +x "$INSTALL_DIR/install.sh" "$INSTALL_DIR/update.sh" "$INSTALL_DIR/scripts/seed-settings.js" 2>/dev/null || true
 log_ok "Repository ready at $INSTALL_DIR."
 
 # ------------------------------------------------------------------------------
-# [4/7] MongoDB Replica Set 'rs0' Setup
+# [4/8] MongoDB Replica Set 'rs0' Setup
 # ------------------------------------------------------------------------------
-log_info "[4/7] Configuring MongoDB database (Replica Set 'rs0')..."
+log_info "[4/8] Configuring MongoDB database (Replica Set 'rs0')..."
 DEFAULT_MONGO_URL="mongodb://127.0.0.1:27017/dashboard?replicaSet=rs0&directConnection=true"
 MONGO_URL=""
 
@@ -196,7 +205,6 @@ setup_docker_mongodb() {
     sleep 1
   done
 
-  # Initialize replica set rs0 if not yet initialized
   RS_OK=$(docker exec mongodb mongosh --quiet --eval "try { rs.status().ok } catch(e) { 0 }" 2>/dev/null || echo "0")
   if [ "$RS_OK" != "1" ]; then
     log_info "Initializing Replica Set 'rs0'..."
@@ -220,76 +228,174 @@ else
 fi
 
 # ------------------------------------------------------------------------------
-# [5/7] Environment Configuration (.env)
+# [5/8] Interactive Environment & Master Platform Settings Wizard
 # ------------------------------------------------------------------------------
-log_info "[5/7] Configuring environment variables..."
+log_info "[5/8] Configuring environment & platform settings..."
 CONFIGURE_ENV=true
+SEED_OVERWRITE=false
+
 if [ -f "$INSTALL_DIR/.env" ]; then
   cp "$INSTALL_DIR/.env" "$INSTALL_DIR/.env.bak"
-  if ! prompt_confirm "Existing .env found (backed up to .env.bak). Reconfigure .env values?" "N"; then
+  if ! prompt_confirm "Existing .env found (backed up to .env.bak). Reconfigure all settings?" "N"; then
     CONFIGURE_ENV=false
-    # Load NEXTAUTH_URL for Nginx step if present
     AUTH_URL=$(grep -E '^NEXTAUTH_URL=' "$INSTALL_DIR/.env" | head -n1 | cut -d'=' -f2- | tr -d "\"'\r" || true)
   fi
 fi
 
 if [ "$CONFIGURE_ENV" = true ]; then
+  SEED_OVERWRITE=true
+
+  echo ""
+  echo -e "${CYAN}--- Branding & Domain ---${NC}"
+  prompt_input "Platform / Brand Name" "Blackflame Studio" SITE_NAME
+  prompt_input "Footer Owner / Managed By Name" "String Wire Gamer" MANAGED_BY
   prompt_input "Dashboard Domain or URL (e.g. https://dashboard.yourdomain.com)" "" AUTH_URL
-  # Normalize URL if user entered bare domain
   if [ -n "$AUTH_URL" ] && [[ ! "$AUTH_URL" =~ ^https?:// ]]; then
     AUTH_URL="https://${AUTH_URL}"
   fi
   AUTH_URL="${AUTH_URL%/}"
 
+  echo ""
+  echo -e "${CYAN}--- Discord OAuth & Server Gatekeeper ---${NC}"
   prompt_input "Discord OAuth Client ID" "" DISCORD_ID
   prompt_input "Discord OAuth Client Secret" "" DISCORD_SECRET
   prompt_input "Discord Guild (Server) ID" "" GUILD_ID
-  prompt_input "Discord Bot Token (for guild gatekeeper)" "" BOT_TOKEN
+  prompt_input "Discord Bot Token (with Server Members Intent)" "" BOT_TOKEN
   prompt_input "Master Admin Discord User ID" "" ADMIN_DISCORD_ID
   prompt_input "Public Discord Server Invite URL" "https://discord.gg/" DISCORD_INVITE
+
+  echo ""
+  echo -e "${CYAN}--- Pterodactyl Panel Integration ---${NC}"
   prompt_input "Pterodactyl Panel URL (e.g. https://panel.yourdomain.com)" "" PTERO_URL
+  if [ -n "$PTERO_URL" ] && [[ ! "$PTERO_URL" =~ ^https?:// ]]; then
+    PTERO_URL="https://${PTERO_URL}"
+  fi
+  PTERO_URL="${PTERO_URL%/}"
   prompt_input "Pterodactyl Application API Key (ptla_...)" "" PTERO_KEY
+
+  echo ""
+  echo -e "${CYAN}--- Master Platform Settings (Coins, Limits & Ads) ---${NC}"
+  prompt_input "Adsterra / Ad Direct Link (optional, press Enter to skip)" "" AD_LINK
+  prompt_input "Coins Per Ad Watch" "15" AD_COINS
+  prompt_input "Max Servers Per User" "3" MAX_SERVERS
+  prompt_input "Default Suspend Threshold (Hours)" "24" SUSPEND_HOURS
+  prompt_input "Grim Reaper Auto-Delete After Suspension (Hours)" "48" DELETE_AFTER_HOURS
 
   AUTH_SECRET=$(openssl rand -base64 32)
   CRON_SECRET=$(openssl rand -hex 24)
 
   cat <<EOF > "$INSTALL_DIR/.env"
-DATABASE_URL="$MONGO_URL"
+NEXT_PUBLIC_SITE_NAME="$(escape_env_val "$SITE_NAME")"
+NEXT_PUBLIC_MANAGED_BY="$(escape_env_val "$MANAGED_BY")"
 
-NEXTAUTH_SECRET="$AUTH_SECRET"
-NEXTAUTH_URL="$AUTH_URL"
-CRON_SECRET="$CRON_SECRET"
+DATABASE_URL="$(escape_env_val "$MONGO_URL")"
 
-DISCORD_CLIENT_ID="$DISCORD_ID"
-DISCORD_CLIENT_SECRET="$DISCORD_SECRET"
+NEXTAUTH_SECRET="$(escape_env_val "$AUTH_SECRET")"
+NEXTAUTH_URL="$(escape_env_val "$AUTH_URL")"
+CRON_SECRET="$(escape_env_val "$CRON_SECRET")"
 
-DISCORD_GUILD_ID="$GUILD_ID"
-DISCORD_BOT_TOKEN="$BOT_TOKEN"
-ADMIN_DISCORD_ID="$ADMIN_DISCORD_ID"
-NEXT_PUBLIC_DISCORD_INVITE_URL="$DISCORD_INVITE"
+DISCORD_CLIENT_ID="$(escape_env_val "$DISCORD_ID")"
+DISCORD_CLIENT_SECRET="$(escape_env_val "$DISCORD_SECRET")"
 
-PTERODACTYL_URL="$PTERO_URL"
-PTERODACTYL_API_KEY="$PTERO_KEY"
+DISCORD_GUILD_ID="$(escape_env_val "$GUILD_ID")"
+DISCORD_BOT_TOKEN="$(escape_env_val "$BOT_TOKEN")"
+ADMIN_DISCORD_ID="$(escape_env_val "$ADMIN_DISCORD_ID")"
+NEXT_PUBLIC_DISCORD_INVITE_URL="$(escape_env_val "$DISCORD_INVITE")"
+
+PTERODACTYL_URL="$(escape_env_val "$PTERO_URL")"
+PTERODACTYL_API_KEY="$(escape_env_val "$PTERO_KEY")"
+
+AD_LINK="$(escape_env_val "$AD_LINK")"
+AD_COINS="$(escape_env_val "$AD_COINS")"
+MAX_SERVERS="$(escape_env_val "$MAX_SERVERS")"
+SUSPEND_HOURS="$(escape_env_val "$SUSPEND_HOURS")"
+DELETE_AFTER_HOURS="$(escape_env_val "$DELETE_AFTER_HOURS")"
 EOF
   chmod 600 "$INSTALL_DIR/.env"
   log_ok "Saved .env configuration."
 fi
 
 # ------------------------------------------------------------------------------
-# [6/7] Install Dependencies, Push Prisma Schema, & Build Production Bundle
+# [6/8] Dependencies, Database Sync, Settings Seeding & Optional Nodes/Eggs
 # ------------------------------------------------------------------------------
-log_info "[6/7] Installing dependencies & building Next.js production app..."
+log_info "[6/8] Installing dependencies & syncing database schema..."
 cd "$INSTALL_DIR"
 npm_safe install --no-audit --no-fund
 npx prisma generate
 npx prisma db push
+
+# Collect optional initial Infrastructure Node & Eggs
+INIT_NODE_NAME=""
+INIT_NODE_LOCATION=""
+INIT_NODE_RAM=""
+INIT_NODE_MAX_SERVERS=""
+INIT_EGGS_JSON=""
+
+echo ""
+if prompt_confirm "Add an initial Infrastructure Node now (e.g. DE)?" "N"; then
+  prompt_input "Node Name (e.g. DE-1)" "DE" INIT_NODE_NAME
+  prompt_input "Node Location (e.g. DE)" "$INIT_NODE_NAME" INIT_NODE_LOCATION
+  prompt_input "Node Total RAM (MB)" "6144" INIT_NODE_RAM
+  prompt_input "Max Server Capacity on this Node" "15" INIT_NODE_MAX_SERVERS
+fi
+
+if prompt_confirm "Add initial Pterodactyl Egg(s) now (e.g. Paper MC, Node.js, Python)?" "N"; then
+  EGG_TMP_LIST=()
+  ADD_MORE_EGGS=true
+  while [ "$ADD_MORE_EGGS" = true ]; do
+    prompt_input "Egg Display Name (e.g. Paper MC)" "Paper MC" E_NAME
+    prompt_input "Pterodactyl Nest ID" "1" E_NEST
+    prompt_input "Pterodactyl Egg ID" "1" E_EGG
+    prompt_input "Allocated RAM (MB)" "1024" E_RAM
+    prompt_input "Allocated CPU (%)" "100" E_CPU
+    prompt_input "Allocated Disk (MB)" "5120" E_DISK
+    prompt_input "Hourly Price (Coins/hr)" "25" E_PRICE
+    prompt_input "Backups Limit" "1" E_BACKUPS
+    prompt_input "Databases Limit" "1" E_DBS
+    prompt_input "Port Allocations" "1" E_ALLOCS
+    prompt_input "CPU Pinning (e.g. 0 or 0-1, leave blank for none)" "" E_PIN
+
+    EGG_JSON=$(node -e 'console.log(JSON.stringify({
+      name: process.argv[1],
+      pteroNestId: process.argv[2],
+      pteroEggId: process.argv[3],
+      ram: process.argv[4],
+      cpu: process.argv[5],
+      disk: process.argv[6],
+      price: process.argv[7],
+      backups: process.argv[8],
+      databases: process.argv[9],
+      allocations: process.argv[10],
+      cpuPinning: process.argv[11]
+    }))' "$E_NAME" "$E_NEST" "$E_EGG" "$E_RAM" "$E_CPU" "$E_DISK" "$E_PRICE" "$E_BACKUPS" "$E_DBS" "$E_ALLOCS" "$E_PIN")
+    EGG_TMP_LIST+=("$EGG_JSON")
+
+    if ! prompt_confirm "Add another Pterodactyl Egg?" "N"; then
+      ADD_MORE_EGGS=false
+    fi
+  done
+
+  if [ "${#EGG_TMP_LIST[@]}" -gt 0 ]; then
+    INIT_EGGS_JSON="[$(IFS=,; echo "${EGG_TMP_LIST[*]}")]"
+  fi
+fi
+
+SEED_OVERWRITE="$SEED_OVERWRITE" \
+INIT_NODE_NAME="$INIT_NODE_NAME" \
+INIT_NODE_LOCATION="$INIT_NODE_LOCATION" \
+INIT_NODE_RAM="$INIT_NODE_RAM" \
+INIT_NODE_MAX_SERVERS="$INIT_NODE_MAX_SERVERS" \
+INIT_EGGS_JSON="$INIT_EGGS_JSON" \
+node "$INSTALL_DIR/scripts/seed-settings.js"
+
+log_info "Building Next.js production application..."
 npm run build
-log_ok "Production build completed."
+log_ok "Production build & database seeding completed."
 
 # ------------------------------------------------------------------------------
-# [7/7] Register in PM2, Setup Hourly Billing Cron, & Optional Nginx Proxy
+# [7/8] Register in PM2 & Setup Hourly Billing Cron
 # ------------------------------------------------------------------------------
-log_info "[7/7] Registering dashboard in PM2 & configuring hourly cron..."
+log_info "[7/8] Registering dashboard in PM2 & configuring hourly cron..."
 if pm2 describe "$PM2_NAME" >/dev/null 2>&1; then
   pm2 restart "$PM2_NAME" --update-env
 else
@@ -297,20 +403,20 @@ else
 fi
 pm2 save
 
-# Configure PM2 systemd boot persistence non-interactively
 STARTUP_CMD=$(pm2 startup systemd -u "${SUDO_USER:-$USER}" --hp "${HOME}" 2>/dev/null | grep -E 'sudo|env PATH' | tail -n1 || true)
 if [ -n "$STARTUP_CMD" ]; then
   eval "$STARTUP_CMD" >/dev/null 2>&1 || true
 fi
 log_ok "PM2 service '${PM2_NAME}' running and saved."
 
-# Deduplicated hourly billing cron
 NODE_BIN=$(command -v node)
 CRON_LINE="0 * * * * cd ${INSTALL_DIR} && ${NODE_BIN} worker.js >> /var/log/dashboard-billing.log 2>&1"
 (crontab -l 2>/dev/null | grep -Fv "worker.js" || true; echo "$CRON_LINE") | crontab -
 log_ok "Hourly billing cron registered in crontab."
 
-# Optional Nginx reverse proxy + SSL setup
+# ------------------------------------------------------------------------------
+# [8/8] Optional Nginx Reverse Proxy + SSL & Health Check
+# ------------------------------------------------------------------------------
 DOMAIN_HOST=$(echo "${AUTH_URL:-}" | sed -E 's#^https?://([^/:]+).*#\1#')
 if [ -n "$DOMAIN_HOST" ] && prompt_confirm "Configure Nginx reverse proxy for ${DOMAIN_HOST}?" "Y"; then
   run_priv apt-get install -y -qq nginx
@@ -403,7 +509,6 @@ EOF
   log_ok "Nginx configured for ${DOMAIN_HOST}."
 fi
 
-# Live health check
 log_info "Verifying local dashboard health..."
 for i in $(seq 1 15); do
   CODE=$(curl -sS -o /dev/null -w "%{http_code}" http://127.0.0.1:3000/api/health 2>/dev/null || echo "000")
@@ -419,5 +524,6 @@ echo -e "${GREEN}✅ INSTALLATION COMPLETE!${NC}"
 echo -e "${CYAN}Dashboard URL : ${AUTH_URL:-http://127.0.0.1:3000}${NC}"
 echo -e "${CYAN}Install Dir   : ${INSTALL_DIR}${NC}"
 echo -e "${CYAN}PM2 Process   : ${PM2_NAME}${NC}"
-echo -e "${YELLOW}Future updates: cd ${INSTALL_DIR} && bash update.sh${NC}"
+echo -e "${YELLOW}Re-run settings wizard : cd ${INSTALL_DIR} && npm run setup:settings${NC}"
+echo -e "${YELLOW}Future updates         : cd ${INSTALL_DIR} && bash update.sh${NC}"
 echo -e "${BLUE}=================================================${NC}"

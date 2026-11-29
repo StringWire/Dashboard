@@ -16,8 +16,13 @@ async function runBilling() {
   console.log(`[${timeStr}] ⚡ BLACKFLAME BILLING & SUSPENSION ENGINE START`);
   console.log(`========================================================`);
 
-  const settings = await prisma.settings.findFirst();
-  if (!settings || !settings.pteroUrl || !settings.pteroApiKey) {
+  const dbSettings = await prisma.settings.findFirst();
+  const settings = {
+    pteroUrl: (dbSettings?.pteroUrl || process.env.PTERODACTYL_URL || '').trim(),
+    pteroApiKey: (dbSettings?.pteroApiKey || process.env.PTERODACTYL_API_KEY || '').trim(),
+    deleteAfterHours: dbSettings?.deleteAfterHours || Number.parseInt(process.env.DELETE_AFTER_HOURS || '48', 10) || 48,
+  };
+  if (!settings.pteroUrl || !settings.pteroApiKey) {
     console.error(`[${timeStr}] ❌ Panel settings missing or incomplete. Aborting billing run.`);
     return { error: "Panel not configured" };
   }

@@ -2,6 +2,7 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "../../lib/auth";
 import { prisma } from "@/lib/prisma";
+import { getPlatformSettings } from "@/lib/settings";
 import { revalidatePath } from "next/cache";
 
 export async function provisionServer(formData: FormData) {
@@ -14,7 +15,7 @@ export async function provisionServer(formData: FormData) {
 
     const user = await prisma.user.findUnique({ where: { id: (session.user as any).id } });
     const egg = await prisma.egg.findUnique({ where: { id: eggId } });
-    const settings = await prisma.settings.findFirst();
+    const settings = await getPlatformSettings();
     
     if (!user || !egg || !settings || !settings.pteroUrl || !settings.pteroApiKey) {
         return { error: "Missing configuration. Please check dashboard settings." };

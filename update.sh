@@ -69,7 +69,6 @@ npm_safe() {
   env npm_config_allow_remote=all npm "$@"
 }
 
-# Locate installation directory automatically
 if [ -z "$INSTALL_DIR" ]; then
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || pwd)"
   if [ -f "$SCRIPT_DIR/package.json" ] && [ -d "$SCRIPT_DIR/.git" ]; then
@@ -91,9 +90,6 @@ echo -e "${CYAN}   Blackflame Studio Dashboard - Auto Updater${NC}"
 echo -e "${BLUE}=================================================${NC}"
 log_info "Target directory: $INSTALL_DIR"
 
-# ------------------------------------------------------------------------------
-# [1/7] Backup .env & Verify Environment
-# ------------------------------------------------------------------------------
 log_info "[1/7] Backing up environment & checking secrets..."
 if [ -f ".env" ]; then
   cp .env .env.bak
@@ -107,9 +103,6 @@ else
   log_warn "No .env found! Please create .env from .env.example or run install.sh."
 fi
 
-# ------------------------------------------------------------------------------
-# [2/7] Check Node.js & Auto-Install PM2 if missing
-# ------------------------------------------------------------------------------
 log_info "[2/7] Checking Node.js & PM2..."
 if ! command -v node >/dev/null 2>&1; then
   log_info "Node.js not found. Installing Node.js 20 LTS..."
@@ -126,9 +119,6 @@ else
   log_ok "PM2 $(pm2 -v) installed."
 fi
 
-# ------------------------------------------------------------------------------
-# [3/7] Ensure MongoDB Container / Service is Running
-# ------------------------------------------------------------------------------
 log_info "[3/7] Ensuring MongoDB is active..."
 if command -v docker >/dev/null 2>&1 && docker ps -a --format '{{.Names}}' | grep -qx "mongodb"; then
   if ! docker ps --format '{{.Names}}' | grep -qx "mongodb"; then
@@ -142,9 +132,6 @@ elif systemctl list-unit-files 2>/dev/null | grep -q '^mongod\.service'; then
   log_ok "System mongod service checked."
 fi
 
-# ------------------------------------------------------------------------------
-# [4/7] Pull Latest Updates from GitHub
-# ------------------------------------------------------------------------------
 if [ "$SKIP_PULL" = false ]; then
   log_info "[4/7] Pulling latest code from origin/${BRANCH}..."
   git fetch origin "$BRANCH"
@@ -164,15 +151,12 @@ if [ "$SKIP_PULL" = false ]; then
   fi
 
   git pull --ff-only origin "$BRANCH"
-  chmod +x install.sh update.sh 2>/dev/null || true
+  chmod +x install.sh update.sh scripts/seed-settings.js 2>/dev/null || true
   log_ok "Updated to commit $(git rev-parse --short HEAD) ($(git log -1 --pretty=%s))."
 else
   log_info "[4/7] Skipping git pull (--skip-pull set)."
 fi
 
-# ------------------------------------------------------------------------------
-# [5/7] Install Dependencies, Prisma & Build Production App (Minimal Downtime)
-# ------------------------------------------------------------------------------
 log_info "[5/7] Installing packages & building production bundle..."
 if [ -f "package-lock.json" ]; then
   npm_safe ci --no-audit --no-fund || npm_safe install --no-audit --no-fund
@@ -181,12 +165,12 @@ else
 fi
 npx prisma generate
 npx prisma db push
+if [ -f "scripts/seed-settings.js" ]; then
+  node scripts/seed-settings.js
+fi
 npm run build
 log_ok "Build & schema sync completed."
 
-# ------------------------------------------------------------------------------
-# [6/7] Restart / Add PM2 Process & Verify Hourly Billing Cron
-# ------------------------------------------------------------------------------
 log_info "[6/7] Updating PM2 process & crontab..."
 if pm2 describe "$PM2_NAME" >/dev/null 2>&1; then
   pm2 restart "$PM2_NAME" --update-env
@@ -195,7 +179,6 @@ else
 fi
 pm2 save >/dev/null
 
-# Ensure startup script is configured if not yet registered
 if [ -d /etc/systemd/system ] && ! ls /etc/systemd/system/pm2-*.service >/dev/null 2>&1; then
   STARTUP_CMD=$(pm2 startup systemd -u "${SUDO_USER:-$USER}" --hp "${HOME}" 2>/dev/null | grep -E 'sudo|env PATH' | tail -n1 || true)
   if [ -n "$STARTUP_CMD" ]; then
@@ -203,15 +186,11 @@ if [ -d /etc/systemd/system ] && ! ls /etc/systemd/system/pm2-*.service >/dev/nu
   fi
 fi
 
-# Ensure deduplicated hourly billing cron is present
 NODE_BIN=$(command -v node)
 CRON_LINE="0 * * * * cd ${INSTALL_DIR} && ${NODE_BIN} worker.js >> /var/log/dashboard-billing.log 2>&1"
 (crontab -l 2>/dev/null | grep -Fv "worker.js" || true; echo "$CRON_LINE") | crontab -
 log_ok "PM2 and hourly billing cron verified."
 
-# ------------------------------------------------------------------------------
-# [7/7] Health Check
-# ------------------------------------------------------------------------------
 log_info "[7/7] Checking live application health..."
 HEALTH_OK=false
 for i in $(seq 1 15); do

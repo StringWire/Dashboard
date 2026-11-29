@@ -1,6 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { getPlatformSettings } from "@/lib/settings";
 import { requireAdminAction } from "@/lib/admin-auth";
 import { runBillingCycle } from "@/lib/billing";
 
@@ -12,9 +13,9 @@ export async function saveSettings(formData: FormData) {
   const submittedKey = (formData.get("pteroApiKey") as string | null)?.trim() || "";
 
   const data = {
-    pteroUrl: (formData.get("pteroUrl") as string) || "",
-    pteroApiKey: submittedKey || existing?.pteroApiKey || "",
-    adLink: (formData.get("adLink") as string) || "",
+    pteroUrl: ((formData.get("pteroUrl") as string) || "").trim(),
+    pteroApiKey: submittedKey || existing?.pteroApiKey || process.env.PTERODACTYL_API_KEY || "",
+    adLink: ((formData.get("adLink") as string) || "").trim(),
     adCoins: Number(formData.get("adCoins")) || 10,
     maxServers: Number(formData.get("maxServers")) || 3,
     deleteAfterHours: Number(formData.get("deleteAfterHours")) || 48,
@@ -91,7 +92,7 @@ export async function adminDeleteServer(formData: FormData) {
   if (!serverId) return;
 
   const server = await prisma.server.findUnique({ where: { id: serverId } });
-  const settings = await prisma.settings.findFirst();
+  const settings = await getPlatformSettings();
 
   if (server?.pteroId && settings?.pteroUrl && settings?.pteroApiKey) {
     const cleanUrl = settings.pteroUrl.replace(/\/+$/, "");
@@ -121,8 +122,8 @@ export async function adminToggleSuspendServer(formData: FormData) {
   if (!serverId) return;
 
   const server = await prisma.server.findUnique({ where: { id: serverId } });
-  const settings = await prisma.settings.findFirst();
-  if (!server || !settings) return;
+  const settings = await getPlatformSettings();
+  if (!server || !settings.pteroUrl || !settings.pteroApiKey) return;
 
   const cleanUrl = settings.pteroUrl.replace(/\/+$/, "");
   const pteroHeaders = {
@@ -178,9 +179,9 @@ export async function adminCreateServer(formData: FormData) {
   const user = await prisma.user.findUnique({ where: { id: userId } });
   const egg = await prisma.egg.findUnique({ where: { id: eggId } });
   const node = await prisma.node.findUnique({ where: { id: nodeId } });
-  const settings = await prisma.settings.findFirst();
+  const settings = await getPlatformSettings();
 
-  if (!user || !egg || !node || !settings) return;
+  if (!user || !egg || !node || !settings.pteroUrl || !settings.pteroApiKey) return;
 
   const cleanUrl = settings.pteroUrl.replace(/\/+$/, "");
   const pteroHeaders = {
@@ -284,9 +285,9 @@ export async function adminDeleteUser(formData: FormData) {
   if (!userId) return;
 
   const userServers = await prisma.server.findMany({ where: { userId } });
-  const settings = await prisma.settings.findFirst();
+  const settings = await getPlatformSettings();
 
-  if (settings) {
+  if (settings.pteroUrl && settings.pteroApiKey) {
     const cleanUrl = settings.pteroUrl.replace(/\/+$/, "");
     for (const s of userServers) {
       if (s.pteroId) {

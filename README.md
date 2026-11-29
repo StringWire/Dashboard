@@ -1,140 +1,102 @@
-# Blackflame Studio Dashboard 🔥
+# Blackflame Studio Dashboard
 
-A high-performance, automated hosting dashboard built with **Next.js (App Router)**, **Prisma**, and **MongoDB**, fully integrated with **Pterodactyl Panel**.
+Automated hosting panel dashboard built with Next.js (App Router), Prisma, MongoDB, and Pterodactyl Panel integration.
 
----
+## Features
 
-## 🚀 Key Features & System Capabilities
+- **Discord OAuth & Guild Gatekeeper**: Verifies Discord server membership during sign-in and revokes active sessions in MongoDB if a user leaves the Discord server.
+- **Ad Coin Reward System**: Server-stamped 30-second ad watch timer with window-close validation (`lastAdWatchAt`) to prevent instant-claim bypasses.
+- **Automated Hourly Billing (`worker.js`)**: Runs hourly via crontab, skips servers inside the 50-minute post-deploy grace period, deducts per-egg coin rates, suspends servers in Pterodactyl when coins run out, and deletes servers suspended longer than `deleteAfterHours` (default `48`).
+- **Self-Service Panel Controls**: Users can deploy servers, unsuspend servers after topping up coins, delete servers, and reset their Pterodactyl account password directly from the dashboard.
+- **Admin Panel (`/admin`)**: Restricted to `ADMIN` users (auto-promoted via `ADMIN_DISCORD_ID`). Supports managing users, coins, servers, nodes, eggs, manual billing runs, and platform settings.
 
-### 🛡️ Discord Server Gatekeeper & Real-Time Departure Kickout
-- **Membership Verification**: OAuth sign-in automatically verifies whether the user is an active member of your official Discord server via the Discord REST API. Non-members are blocked from signing in with a clear alert and invite prompt.
-- **Active Session Revocation**: When users browse the dashboard, their membership status is periodically validated against Discord's API with an in-memory TTL cache. If a user leaves the Discord server, their active sessions in MongoDB are immediately deleted and they are redirected to login.
+## Requirements
 
-### ⏱️ Secure 30-Second Ad Verification Engine
-- **Anti-Cheat Protection**: Prevents instant reward-claiming exploits. The server stamps the start timestamp (`lastAdWatchAt` in MongoDB) and rejects claims submitted before 30 seconds elapse.
-- **Real-Time Tab Tracking**: Monitors the opened ad window state (`window.closed`). If the user closes the ad tab before 30 seconds are up, the reward session is instantly cancelled.
-- **Live Progress UI**: Visual progress bar, live countdown, and explicit verification state.
+- Ubuntu 20.04 / 22.04 / 24.04 or Debian 11 / 12
+- Node.js 20+
+- MongoDB 7+ with Replica Set `rs0` enabled
+- PM2 process manager
+- Pterodactyl Panel 1.x with an Application API key (`ptla_...`)
 
-### ⚡ Automated Hourly Billing & Server Suspension Engine (`worker.js`)
-- **Hourly Cron Execution**: Dedicated background worker runs every hour via Linux crontab (`0 * * * *`).
-- **Dynamic Pricing**: Deducts coins hourly based on active server resource tiers configured in each Egg.
-- **50-Minute Grace Period**: Newly provisioned servers are exempt from hourly deductions for the first 50 minutes so users are never double-billed.
-- **Automatic Suspension**: Calls Pterodactyl API (`POST /api/application/servers/{id}/suspend`) and marks status as `suspended` in MongoDB when a user's balance reaches 0.
-- **Self-Service Reactivation**: Users can earn coins through ads and unsuspend their servers directly from the dashboard.
-- **💀 Grim Reaper Deletion**: Automatically purges servers that have remained suspended longer than `deleteAfterHours` (default 48h) from both Pterodactyl and MongoDB.
+## Fresh VPS Installation
 
-### 🔑 Self-Service Pterodactyl Password Reset
-- Embedded modal in the dashboard allows users to set a custom password or auto-generate a secure 12-character random strong password for their Pterodactyl account without requiring admin intervention.
-
-### 🔞 Mandatory 18+ Third-Party Ads Checkmark & Advisory
-- Pre-login advisory checkmark requires users to acknowledge that external third-party ad networks may show mature content before the "Login with Discord" button unlocks.
-- Glassmorphic `AdNoticeModal` available on-demand inside the dashboard.
-
-### 👑 Master Admin Portal (`/admin`)
-- **Protected Admin Access**: `/admin` and all admin actions strictly require an authenticated user with `role = "ADMIN"` (`ADMIN_DISCORD_ID` in `.env` auto-promotes your Discord account on login).
-- **Node & Egg Management**: Configure nodes, memory allocations, server limits, and hourly coin rates.
-- **Manual Billing Cycles**: One-click action to manually trigger billing and suspension sweeps.
-- **Live Node Utilization**: Dynamic server count and percentage allocation tracking per node.
-
----
-
-## 🏗️ Architecture & Requirements
-
-- **Framework**: Next.js 16+ (App Router)
-- **Database**: MongoDB 7+ configured with Replica Set `rs0` (required for Prisma multi-document transactions)
-- **ORM**: Prisma 5+
-- **Process Manager**: PM2 (auto-installed if missing)
-- **Panel Compatibility**: Pterodactyl Panel 1.x (Application API)
-
----
-
-## ⚡ One-Click Automated Fresh VPS Installer
-
-To deploy the entire dashboard stack from scratch on a fresh Ubuntu / Debian VPS (automatically sets up Node.js 20, PM2, Docker + MongoDB `rs0`, `.env`, Prisma, build, cron, and optional Nginx + SSL):
+Run the interactive setup script on a fresh VPS:
 
 ```bash
 apt update && apt upgrade -y
 bash <(curl -sSL https://raw.githubusercontent.com/StringWire/Dashboard/main/install.sh)
 ```
 
-What `install.sh` handles automatically:
-1. Installs Node.js 20 LTS, Git, OpenSSL, and **auto-installs PM2** (or keeps existing PM2 and registers the `dashboard` process).
-2. Auto-provisions Docker + MongoDB with Replica Set `rs0` initialized (`127.0.0.1:27017`) — or lets you supply an external MongoDB URI.
-3. Clones the repository to `/root/host-dashboard` (or detects existing installation to run `update.sh`).
-4. Prompts for your Discord OAuth, Bot Token, Admin ID, and Pterodactyl credentials, while auto-generating `NEXTAUTH_SECRET` and `CRON_SECRET`.
-5. Pushes Prisma schema, builds production Next.js assets, registers `dashboard` in PM2 (with `pm2 startup` persistence), installs the hourly billing cron, and optionally sets up Nginx + Let's Encrypt / SSL.
+The installer sets up Node.js 20, PM2, Docker + MongoDB (`rs0`), `.env`, Prisma schema push, production build, hourly billing cron (`worker.js`), and optional Nginx + SSL. During setup it prompts for:
 
----
+- Branding and Dashboard URL (`NEXTAUTH_URL`)
+- Discord OAuth credentials, Guild ID, Bot Token, Admin Discord ID, and Invite URL
+- Pterodactyl Panel URL and Application API Key
+- Master Platform Settings (`AD_LINK`, `AD_COINS`, `MAX_SERVERS`, `SUSPEND_HOURS`, `DELETE_AFTER_HOURS`)
+- Optional initial Infrastructure Node and Pterodactyl Egg(s)
 
-## 🔄 One-Command Easy Update
+To re-run the interactive MongoDB settings, node, or egg wizard anytime:
 
-Whenever new updates are pushed to GitHub, update your running VPS in **one command** with zero `.env` or database loss:
+```bash
+cd /root/host-dashboard && npm run setup:settings
+```
+
+## Updating an Existing Install
+
+Pull the latest changes and rebuild without overwriting `.env` or MongoDB data:
 
 ```bash
 cd /root/host-dashboard && bash update.sh
 ```
 
-Or run remotely from anywhere:
+Or run remotely:
+
 ```bash
 bash <(curl -sSL https://raw.githubusercontent.com/StringWire/Dashboard/main/update.sh)
 ```
 
-Options for `update.sh`:
-- `--stash` — Stashes any local edits before pulling updates.
-- `--force` — Resets tracked files cleanly to `origin/main` (always preserves `.env` and backs it up to `.env.bak`).
-- `--dir /custom/path` — Specify a custom install directory.
+Flags:
+- `--stash`: Stash local tracked edits before pulling.
+- `--force`: Reset tracked files to `origin/main` (`.env` is preserved and backed up to `.env.bak`).
+- `--dir /custom/path`: Specify a custom installation directory.
 
----
-
-## ⚙️ Environment Variables Reference
+## Environment Variables
 
 | Variable | Description |
 | :--- | :--- |
-| `DATABASE_URL` | MongoDB connection URI with Replica Set enabled (`replicaSet=rs0`) |
-| `NEXTAUTH_SECRET` | Secure 32-character random string used for session encryption |
-| `NEXTAUTH_URL` | Canonical public URL of your dashboard (e.g. `https://dashboard.example.com`) |
-| `CRON_SECRET` | Bearer secret used to authorize `/api/billing` requests |
-| `DISCORD_CLIENT_ID` | OAuth2 Client ID from Discord Developer Portal |
-| `DISCORD_CLIENT_SECRET` | OAuth2 Client Secret from Discord Developer Portal |
-| `DISCORD_GUILD_ID` | Discord Server ID required for the Gatekeeper check |
-| `DISCORD_BOT_TOKEN` | Discord Bot Token with Server Members Intent enabled |
-| `ADMIN_DISCORD_ID` | Master Admin's Discord User ID (automatically granted ADMIN role on login) |
-| `NEXT_PUBLIC_DISCORD_INVITE_URL` | Public invite link for users directed to join your Discord server |
-| `PTERODACTYL_URL` | Full URL to your Pterodactyl Panel (e.g. `https://panel.example.com`) |
-| `PTERODACTYL_API_KEY` | Pterodactyl Application API Key (`ptla_...`) with full permissions |
+| `NEXT_PUBLIC_SITE_NAME` | Platform display name (default: `Blackflame Studio`) |
+| `NEXT_PUBLIC_MANAGED_BY` | Footer owner label on login screen (default: `String Wire Gamer`) |
+| `DATABASE_URL` | MongoDB connection URI with `replicaSet=rs0` |
+| `NEXTAUTH_SECRET` | Random 32-char secret for NextAuth session encryption |
+| `NEXTAUTH_URL` | Public URL of the dashboard (e.g. `https://dashboard.example.com`) |
+| `CRON_SECRET` | Bearer token for `/api/billing` |
+| `DISCORD_CLIENT_ID` | Discord OAuth2 Client ID |
+| `DISCORD_CLIENT_SECRET` | Discord OAuth2 Client Secret |
+| `DISCORD_GUILD_ID` | Discord Server ID checked by the gatekeeper |
+| `DISCORD_BOT_TOKEN` | Discord Bot Token (Server Members Intent enabled) |
+| `ADMIN_DISCORD_ID` | Discord User ID automatically promoted to `ADMIN` on login |
+| `NEXT_PUBLIC_DISCORD_INVITE_URL` | Invite URL shown to non-members |
+| `PTERODACTYL_URL` | Pterodactyl Panel base URL |
+| `PTERODACTYL_API_KEY` | Pterodactyl Application API Key (`ptla_...`) |
+| `AD_LINK` | Direct ad link seeded into settings |
+| `AD_COINS` | Coins awarded per completed ad watch (default: `15`) |
+| `MAX_SERVERS` | Max servers per user (default: `3`) |
+| `SUSPEND_HOURS` | Default suspend window hours (default: `24`) |
+| `DELETE_AFTER_HOURS` | Hours after suspension before auto-deletion (default: `48`) |
 
----
+## Useful Commands
 
-## ⚡ Daily Management Cheat Sheet
-
-### PM2 Application Commands
 ```bash
-# View live application logs
+# PM2
+pm2 status
 pm2 logs dashboard
-
-# Restart dashboard after environment variable edits
 pm2 restart dashboard --update-env
 
-# Check process status and memory usage
-pm2 status
-```
-
-### MongoDB & Billing Worker Commands
-```bash
-# Check if MongoDB container is healthy
-docker ps | grep mongodb
-
-# Open interactive MongoDB terminal
-docker exec -it mongodb mongosh dashboard
-
-# Manually run a billing sweep
+# Billing worker & settings
 cd /root/host-dashboard && npm run billing
-
-# Check billing worker logs
+cd /root/host-dashboard && npm run setup:settings
 tail -n 50 /var/log/dashboard-billing.log
-```
 
-### Health Endpoint
-```bash
+# Health check
 curl -s http://127.0.0.1:3000/api/health
 ```

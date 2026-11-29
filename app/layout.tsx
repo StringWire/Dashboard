@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Blackflame Studio Dashboard",
+  title: `${process.env.NEXT_PUBLIC_SITE_NAME || "Blackflame Studio"} Dashboard`,
   description: "Professional Hosting Panel",
 };
 

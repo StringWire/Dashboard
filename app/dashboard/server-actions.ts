@@ -2,6 +2,7 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "../../lib/auth";
 import { prisma } from "@/lib/prisma";
+import { getPlatformSettings } from "@/lib/settings";
 import { revalidatePath } from "next/cache";
 
 export async function deleteUserServer(serverId: string) {
@@ -10,7 +11,7 @@ export async function deleteUserServer(serverId: string) {
 
   const user = await prisma.user.findUnique({ where: { id: (session.user as any).id } });
   const server = await prisma.server.findUnique({ where: { id: serverId } });
-  const settings = await prisma.settings.findFirst();
+  const settings = await getPlatformSettings();
 
   if (!server || server.userId !== user?.id) {
       return { error: "Server not found or you don't own it." };
@@ -48,7 +49,7 @@ export async function unsuspendUserServer(serverId: string) {
     where: { id: serverId },
     include: { egg: true }
   });
-  const settings = await prisma.settings.findFirst();
+  const settings = await getPlatformSettings();
 
   if (!server || server.userId !== user?.id) {
     return { error: "Server not found or you don't own it." };
@@ -116,7 +117,7 @@ export async function resetPanelPassword(customPassword?: string) {
 
   const userId = (session.user as any).id;
   const user = await prisma.user.findUnique({ where: { id: userId } });
-  const settings = await prisma.settings.findFirst();
+  const settings = await getPlatformSettings();
 
   if (!user || !settings || !settings.pteroUrl || !settings.pteroApiKey) {
     return { error: "Configuration missing." };

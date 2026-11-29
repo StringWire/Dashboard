@@ -1,4 +1,5 @@
 import { prisma } from "./prisma";
+import { getPlatformSettings } from "./settings";
 
 export interface BillingCycleSummary {
   processed: number;
@@ -12,7 +13,7 @@ export interface BillingCycleSummary {
  * @param skipGracePeriod Manual admin runs skip the 50-minute post-deploy grace period.
  */
 export async function runBillingCycle(skipGracePeriod = false): Promise<BillingCycleSummary> {
-  const settings = await prisma.settings.findFirst();
+  const settings = await getPlatformSettings();
   if (!settings || !settings.pteroUrl || !settings.pteroApiKey) {
     throw new Error("Panel settings missing or incomplete.");
   }

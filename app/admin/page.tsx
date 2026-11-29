@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { getPlatformSettings } from "@/lib/settings";
 import { requireAdminPage } from "@/lib/admin-auth";
 import { 
   saveSettings, 
@@ -20,7 +21,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AdminDashboard() {
   await requireAdminPage();
-  const settings = await prisma.settings.findFirst();
+  const settings = await getPlatformSettings();
   const nodes = await prisma.node.findMany({
     include: { servers: true }
   });
@@ -48,7 +49,7 @@ export default async function AdminDashboard() {
         {/* HEADER */}
         <div className="bg-black/50 border border-white/10 p-6 rounded-2xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <div>
-            <h1 className="text-3xl font-black tracking-tight">Blackflame Studio <span className="text-indigo-400">Admin Control</span></h1>
+            <h1 className="text-3xl font-black tracking-tight">{process.env.NEXT_PUBLIC_SITE_NAME || "Blackflame Studio"} <span className="text-indigo-400">Admin Control</span></h1>
             <p className="text-xs text-gray-400 mt-1">Full management of Customers, Coins, Servers, Nodes & Settings</p>
           </div>
           <div className="flex flex-wrap gap-3">

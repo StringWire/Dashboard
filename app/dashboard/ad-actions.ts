@@ -2,6 +2,7 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "../../lib/auth";
 import { prisma } from "@/lib/prisma";
+import { getPlatformSettings } from "@/lib/settings";
 import { revalidatePath } from "next/cache";
 
 const REQUIRED_WATCH_SECONDS = 30;
@@ -77,7 +78,7 @@ export async function verifyAndRewardAdWatch() {
     return { error: "Ad session expired. Please watch the ad again to earn coins." };
   }
 
-  const settings = await prisma.settings.findFirst();
+  const settings = await getPlatformSettings();
   const rewardAmount = settings?.adCoins || 15;
 
   // Reward coins and reset session

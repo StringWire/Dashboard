@@ -1,6 +1,7 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "../../lib/auth";
 import { prisma } from "@/lib/prisma";
+import { getPlatformSettings } from "@/lib/settings";
 import { redirect } from "next/navigation";
 import DeployForm from "../components/DeployForm";
 import ServerList from "../components/ServerList";
@@ -21,7 +22,7 @@ export default async function Dashboard() {
   });
   if (!dbUser) return redirect("/");
 
-  const settings = await prisma.settings.findFirst();
+  const settings = await getPlatformSettings();
   const rawNodes = await prisma.node.findMany();
   const eggs = await prisma.egg.findMany();
 

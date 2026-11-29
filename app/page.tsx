@@ -3,6 +3,9 @@ import { signIn } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
+const SITE_NAME = process.env.NEXT_PUBLIC_SITE_NAME || "Blackflame Studio";
+const MANAGED_BY = process.env.NEXT_PUBLIC_MANAGED_BY || "String Wire Gamer";
+
 function LoginCard() {
   const searchParams = useSearchParams();
   const error = searchParams.get("error");
@@ -45,7 +48,7 @@ function LoginCard() {
       </div>
 
       <h1 className="text-4xl sm:text-5xl font-bold tracking-tighter mb-4">
-        BLACKFLAME STUDIO<span className="text-blue-500">.</span>
+        {SITE_NAME.toUpperCase()}<span className="text-blue-500">.</span>
       </h1>
       
       <p className="text-zinc-400 leading-relaxed mb-6 text-sm">
@@ -61,7 +64,7 @@ function LoginCard() {
             <span>Discord Server Required</span>
           </div>
           <p className="text-xs text-zinc-300 leading-relaxed mb-3">
-            You must be a member of the official Blackflame Studio Discord server before logging in!
+            You must be a member of the official {SITE_NAME} Discord server before logging in!
           </p>
           <a
             href={process.env.NEXT_PUBLIC_DISCORD_INVITE_URL || "https://discord.gg/"}
@@ -139,7 +142,7 @@ function LoginCard() {
 
       <div className="mt-8 flex flex-col gap-2">
         <p className="text-[10px] text-zinc-500 uppercase tracking-widest font-medium">
-          Managed by String Wire Gamer
+          Managed by {MANAGED_BY}
         </p>
       </div>
     </main>
@@ -154,7 +157,7 @@ export default function Home() {
       <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-purple-600/20 rounded-full blur-[120px] animate-pulse"></div>
 
       <Suspense fallback={
-        <div className="text-zinc-500 text-sm font-bold">Loading Blackflame Studio...</div>
+        <div className="text-zinc-500 text-sm font-bold">Loading {SITE_NAME}...</div>
       }>
         <LoginCard />
       </Suspense>
